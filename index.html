@@ -165,4 +165,51 @@ async function salvarUsuario(){
 async function testarLista(mac,chave){
   showMsg("statusMsg","Pedindo pro Cloudflare só olhar a lista...");
   try{
-    const {data}=await api("/teste?mac="+encodeURIComponent(mac)+"&ch
+    const {data}=await api("/teste?mac="+encodeURIComponent(mac)+"&chave="+encodeURIComponent(chave),{headers:authHeaders()});
+    showMsg("statusMsg",data.ok?(data.message||"Lista respondeu OK."):(data.error||"A lista não respondeu."));
+  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
+}
+async function excluirUsuario(id){
+  if(!confirm("Excluir o cliente #"+id+"?"))return;
+  try{
+    const {resp,data}=await api("/api/usuarios?id="+id,{method:"DELETE",headers:authHeaders()});
+    if(!resp.ok||!data.ok)showMsg("statusMsg",data.error||"Erro ao excluir.");
+    else{showMsg("statusMsg","Cliente excluído.");await carregarUsuarios();}
+  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
+}
+async function carregarUsuarios(){
+  try{
+    const {resp,data}=await api("/api/usuarios",{headers:authHeaders()});
+    if(!resp.ok||!data.ok){showMsg("statusMsg",data.error||"Erro ao carregar clientes.");return;}
+    USUARIOS_CACHE=data.usuarios||data.data||[];
+    renderLista();
+  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
+}
+function renderLista(){
+  const filtro=(document.getElementById("filtroBusca").value||"").toLowerCase();
+  const lista=USUARIOS_CACHE.filter(u=>JSON.stringify(u).toLowerCase().includes(filtro));
+  const el=document.getElementById("listaUsuarios");
+  if(!lista.length){el.innerHTML='<p class="muted">Nenhum cliente encontrado.</p>';return;}
+  el.innerHTML=lista.map(u=>`
+    <div class="card">
+      <div class="row"><strong>${esc(u.nome_cliente||"Sem nome")}</strong>
+      <span class="badge">${esc(u.status||"ativo")}</span></div>
+      <div class="muted">MAC: ${esc(u.mac||"")}<br>Chave: ${esc(u.chave_dispositivo||"")}<br>Conta: ${esc(u.conta_id||1)}</div>
+      <div class="actions">
+        <button class="secondary" onclick='preencherEdicao(${JSON.stringify(u).replace(/'/g,"&#39;")})'>Editar</button>
+        <button class="warn" onclick="testarLista('${esc(u.mac||"")}','${esc(u.chave_dispositivo||"")}')">Testar Lista</button>
+        <button class="danger" onclick="excluirUsuario(${u.id})">Excluir</button>
+      </div>
+    </div>`).join("");
+}
+function abrirPainel(){
+  document.getElementById("loginView").classList.add("hidden");
+  document.getElementById("panelView").classList.remove("hidden");
+  document.getElementById("sessionInfo").textContent=CONTA?("Logado como "+(CONTA.usuario||CONTA.nome||("conta "+CONTA.id))):"Logado";
+  limparForm();
+  carregarUsuarios();
+}
+if(TOKEN&&CONTA)abrirPainel();
+</script>
+</body>
+</html>
