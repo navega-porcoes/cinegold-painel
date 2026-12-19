@@ -162,12 +162,13 @@ async function salvarUsuario(){
   }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
   finally{btn.disabled=false;}
 }
-async function testarLista(mac,chave){
-  showMsg("statusMsg","Pedindo pro Cloudflare só olhar a lista...");
+async function atualizarLista(mac){
+  showMsg("statusMsg","Atualizando a lista no Cloudflare... isso pode demorar, espera sem apertar de novo.");
   try{
-    const {data}=await api("/teste?mac="+encodeURIComponent(mac)+"&chave="+encodeURIComponent(chave),{headers:authHeaders()});
-    showMsg("statusMsg",data.ok?(data.message||"Lista respondeu OK."):(data.error||"A lista não respondeu."));
-  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
+    const {resp,data}=await api("/refresh?mac="+encodeURIComponent(mac),{method:"POST",headers:authHeaders()});
+    if(!resp.ok||!data.ok)showMsg("statusMsg",data.error||"Não consegui atualizar a lista.");
+    else showMsg("statusMsg","Lista atualizada! Itens: "+(data.total_itens??"?")+" | Categorias: "+(data.total_categorias??"?"));
+  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare, ou demorou demais e caiu.");}
 }
 async function excluirUsuario(id){
   if(!confirm("Excluir o cliente #"+id+"?"))return;
@@ -197,7 +198,7 @@ function renderLista(){
       <div class="muted">MAC: ${esc(u.mac||"")}<br>Chave: ${esc(u.chave_dispositivo||"")}<br>Conta: ${esc(u.conta_id||1)}</div>
       <div class="actions">
         <button class="secondary" onclick='preencherEdicao(${JSON.stringify(u).replace(/'/g,"&#39;")})'>Editar</button>
-        <button class="warn" onclick="testarLista('${esc(u.mac||"")}','${esc(u.chave_dispositivo||"")}')">Testar Lista</button>
+        <button class="warn" onclick="atualizarLista('${esc(u.mac||"")}')">Atualizar Lista</button>
         <button class="danger" onclick="excluirUsuario(${u.id})">Excluir</button>
       </div>
     </div>`).join("");
