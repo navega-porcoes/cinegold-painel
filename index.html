@@ -1,1 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CineGold — Painel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;padding:16px}
+.box{max-width:980px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:12px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:12px}
+label{display:block;font-size:12px;color:#8b949e;margin-bottom:4px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:14px}
+button{padding:10px 14px;border-radius:8px;border:0;cursor:pointer;font-weight:600;background:#238636;color:#fff}
+button.secondary{background:#30363d;color:#e6edf3}
+button.warn{background:#9e6a03}
+button.danger{background:#da3633}
+button:disabled{opacity:.5}
+.card{background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:12px;margin-top:10px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.muted{color:#8b949e;font-size:13px}
+.msg{margin-top:10px;padding:10px;border-radius:8px;background:#1f242c;border:1px solid #30363d;white-space:pre-wrap}
+.hidden{display:none}
+.badge{padding:2px 8px;border-radius:999px;font-size:12px;background:#21262d;border:1px solid #30363d}
+</style>
+</head>
+<body>
+<div class="box" id="loginView">
+<h2>CineGold — Login do Painel</h2>
+<div class="grid">
+<div><label>Usuário</label><input id="loginUser" type="text" autocomplete="username"></div>
+<div><label>Senha</label><input id="loginPass" type="password" autocomplete="current-password"></div>
+</div>
+<button onclick="fazerLogin()">Entrar</button>
+<div id="loginMsg" class="msg hidden"></div>
+</div>
 
+<div class="box hidden" id="panelView">
+<div class="row">
+<div><h1>CineGold Painel</h1><div class="muted" id="sessionInfo"></div></div>
+<div class="actions">
+<button class="secondary" onclick="alternarSenha()">Trocar Senha</button>
+<button class="danger" onclick="sair()">Sair</button>
+</div>
+</div>
+
+<div id="passBox" class="card hidden">
+<h3>Alterar Senha</h3>
+<div class="grid">
+<div><label>Senha Atual</label><input id="senhaAtual" type="password"></div>
+<div><label>Nova Senha</label><input id="novaSenha" type="password"></div>
+</div>
+<button onclick="salvarSenha()">Salvar Nova Senha</button>
+</div>
+
+<div class="card">
+<h3 id="formTitle">Novo Cliente / Dispositivo</h3>
+<input type="hidden" id="editId">
+<div class="grid">
+<div><label>Nome do Cliente</label><input id="nomeCliente" type="text"></div>
+<div><label>MAC (obrigatório)</label><input id="macInput" type="text" placeholder="20:83:09:47:12:32"></div>
+<div><label>Chave do Dispositivo (obrigatória)</label><input id="chaveInput" type="text"></div>
+<div><label>Conta ID</label><input id="contaIdInput" type="number" value="1" min="1"></div>
+<div><label>Status</label><select id="statusInput"><option value="ativo">ativo</option><option value="bloqueado">bloqueado</option></select></div>
+</div>
+<div style="margin-bottom:12px"><label>URL da Lista M3U8</label><input id="listaInput" type="url" placeholder="http://..."></div>
+<div class="actions">
+<button id="btnSave" onclick="salvarUsuario()">Salvar Cliente</button>
+<button class="secondary" onclick="limparForm()">Limpar</button>
+</div>
+</div>
+
+<div id="statusMsg" class="msg hidden"></div>
+
+<div class="card">
+<div class="row"><h3>Clientes Cadastrados</h3>
+<input id="filtroBusca" type="text" placeholder="Filtrar..." style="max-width:260px" oninput="renderLista()"></div>
+<div id="listaUsuarios"></div>
+</div>
+</div>
+
+<script>
+const API = "https://cng-player.leandrinho-017.workers.dev";
+let TOKEN = localStorage.getItem("cng_token") || "";
+let CONTA = JSON.parse(localStorage.getItem("cng_conta") || "null");
+let USUARIOS_CACHE = [];
+
+function authHeaders(){const h={"Content-Type":"application/json"};if(TOKEN)h["Authorization"]="Bearer "+TOKEN;return h;}
+function showMsg(id,t){const e=document.getElementById(id);e.textContent=t;e.classList.remove("hidden");}
+function hideMsg(id){document.getElementById(id).classList.add("hidden");}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function api(caminho,opcoes={}){
+  const resp=await fetch(API+caminho,opcoes);
+  const data=await resp.json().catch(()=>({ok:false,error:"Resposta inválida ("+resp.status+")."}));
+  return {resp,data};
+}
+async function fazerLogin(){
+  hideMsg("loginMsg");
+  try{
+    const {resp,data}=await api("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({usuario:document.getElementById("loginUser").value.trim(),
+      senha:document.getElementById("loginPass").value})});
+    if(!resp.ok||!data.ok){showMsg("loginMsg",data.error||"Falha no login.");return;}
+    TOKEN=data.token;CONTA=data.conta;
+    localStorage.setItem("cng_token",TOKEN);
+    localStorage.setItem("cng_conta",JSON.stringify(CONTA));
+    abrirPainel();
+  }catch(e){showMsg("loginMsg","Não consegui falar com o Cloudflare.");}
+}
+async function sair(){
+  await fetch(API+"/api/logout",{method:"POST",headers:authHeaders()}).catch(()=>{});
+  TOKEN="";CONTA=null;localStorage.removeItem("cng_token");localStorage.removeItem("cng_conta");
+  document.getElementById("panelView").classList.add("hidden");
+  document.getElementById("loginView").classList.remove("hidden");
+}
+function alternarSenha(){document.getElementById("passBox").classList.toggle("hidden");}
+async function salvarSenha(){
+  const {data}=await api("/api/password",{method:"POST",headers:authHeaders(),
+    body:JSON.stringify({senha_atual:document.getElementById("senhaAtual").value,
+    nova_senha:document.getElementById("novaSenha").value})});
+  showMsg("statusMsg",data.ok?data.message:(data.error||"Erro ao alterar senha."));
+  if(data.ok)document.getElementById("passBox").classList.add("hidden");
+}
+function limparForm(){
+  ["editId","nomeCliente","macInput","chaveInput","listaInput"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("formTitle").textContent="Novo Cliente / Dispositivo";
+  document.getElementById("contaIdInput").value=(CONTA&&CONTA.id)||1;
+  document.getElementById("statusInput").value="ativo";
+}
+function preencherEdicao(u){
+  document.getElementById("editId").value=u.id;
+  document.getElementById("formTitle").textContent="Editando Cliente #"+u.id;
+  document.getElementById("nomeCliente").value=u.nome_cliente||"";
+  document.getElementById("macInput").value=u.mac||"";
+  document.getElementById("chaveInput").value=u.chave_dispositivo||"";
+  document.getElementById("contaIdInput").value=u.conta_id||1;
+  document.getElementById("statusInput").value=u.status||"ativo";
+  document.getElementById("listaInput").value=u.lista_m3u8||"";
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+async function salvarUsuario(){
+  const id=document.getElementById("editId").value;
+  const payload={
+    nome_cliente:document.getElementById("nomeCliente").value.trim(),
+    mac:document.getElementById("macInput").value.trim(),
+    chave_dispositivo:document.getElementById("chaveInput").value.trim(),
+    conta_id:parseInt(document.getElementById("contaIdInput").value||"1",10),
+    status:document.getElementById("statusInput").value,
+    lista_m3u8:document.getElementById("listaInput").value.trim(),
+    atualizar_agora:false,atualizar_lista:false
+  };
+  if(!payload.mac){showMsg("statusMsg","Preencha o MAC.");return;}
+  if(!payload.chave_dispositivo){showMsg("statusMsg","Preencha a Chave.");return;}
+  const btn=document.getElementById("btnSave");btn.disabled=true;
+  showMsg("statusMsg","Salvando no Cloudflare...");
+  try{
+    const {resp,data}=await api("/api/usuarios",{method:id?"PUT":"POST",headers:authHeaders(),
+      body:JSON.stringify(id?{id:parseInt(id,10),...payload}:payload)});
+    if(!resp.ok||!data.ok)showMsg("statusMsg",data.error||"Erro ao salvar.");
+    else{showMsg("statusMsg","Salvo com sucesso no Cloudflare!");limparForm();await carregarUsuarios();}
+  }catch(e){showMsg("statusMsg","Não consegui falar com o Cloudflare.");}
+  finally{btn.disabled=false;}
+}
+async function testarLista(mac,chave){
+  showMsg("statusMsg","Pedindo pro Cloudflare só olhar a lista...");
+  try{
+    const {data}=await api("/teste?mac="+encodeURIComponent(mac)+"&ch
